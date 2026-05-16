@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stop Cell | Sistema Pro con Historial</title>
+    <style>
+        :root {
+            --gold:  #ff4444;
+            --gold-glow: rgba(255, 204, 0, 0.3);
+            --red: #ff4444;
+            --bg: #0a0a0a;
+            --panel-bg: #111;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: #eee;
+            font-family: 'Segoe UI', sans-serif;
+            margin: 0;
+            display: grid;
+            grid-template-columns: 280px 1fr 320px;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* --- Paneles --- */
+        .sidebar, .history-panel {
+            background: var(--panel-bg);
+            padding: 20px;
+            border-right: 1px solid #222;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+        
+        .history-panel { border-right: none; border-left: 1px solid #222; }
+
+        .main {
+            padding: 25px;
+            overflow-y: auto;
+            background: radial-gradient(circle at center, #1a1a1a, #0a0a0a);
+        }
+
+        /* --- UI Elements --- */
+        h2, h3 { color: var(--gold); text-transform: uppercase; letter-spacing: 1px; font-size: 1rem; }
+        
+        input {
+            width: 100%; padding: 10px; margin-bottom: 10px;
+            background: #1a1a1a; border: 1px solid #333;
+            border-left: 3px solid var(--gold); color: white; border-radius: 4px;
+            box-sizing: border-box;
+        }
+
+        .btn {
+            width: 100%; padding: 12px; border: none; border-radius: 4px;
+            cursor: pointer; font-weight: bold; text-transform: uppercase; transition: 0.3s;
+        }
+
+        .btn-gold { background: var(--gold); color: black; margin-top: 5px; }
+        .btn-gold:hover { background:  #6344ff; box-shadow: 0 0 10px var(--gold-glow); }
+
+        /* --- Grid & Cards --- */
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 15px; }
+        
+        .card {
+            background: rgba(255,255,255,0.03); border: 1px solid #222;
+            padding: 15px; border-radius: 8px; text-align: center; position: relative;
+        }
+
+        .btn-delete-prod {
+            position: absolute; top: 5px; right: 5px;
+            background: none; border: none; color: var(--red);
+            cursor: pointer; font-weight: bold; font-size: 1rem;
+        }
+
+        .price { color: var(--gold); font-size: 1.2rem; font-weight: bold; margin: 8px 0; }
+
+        /* --- Lista de Venta y Historial --- */
+        .item-row { 
+            display: flex; justify-content: space-between; 
+            padding: 8px 0; border-bottom: 1px solid #222; font-size: 0.85rem;
+        }
+
+        .historial-item {
+            background: #1a1a1a; padding: 10px; border-radius: 5px;
+            margin-bottom: 10px; border-left: 3px solid var(--gold);
+            font-size: 0.8rem;
+        }
+
+        /* --- Factura --- */
+        #modal-factura {
+            display: none; position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.9); justify-content: center; align-items: center; z-index: 100;
+        }
+
+        .factura-papel { background: white; color: black; width: 350px; padding: 30px; font-family: monospace; }
+
+        @media print {
+            body * { visibility: hidden; }
+            #modal-factura, #modal-factura * { visibility: visible; }
+            #modal-factura { position: absolute; left:0; top:0; background: white; }
+            .no-print { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Panel de Registro -->
+    <div class="sidebar">
+        <h3>Registrar Equipo</h3>
+        <input type="text" id="p-nombre" placeholder="Nombre">
+        <input type="number" id="p-precio" placeholder="Precio RD$">
+        <input type="number" id="p-stock" placeholder="Stock">
+        <button class="btn btn-gold" onclick="registrar()">Guardar</button>
+        
+        <div style="margin-top: 30px;">
+            <h3>Venta Actual</h3>
+            <div id="lista-venta" style="min-height: 100px;"></div>
+            <div id="total-caja" style="font-size: 1.4rem; font-weight: bold; color: var(--gold); margin: 15px 0;">RD$ 0</div>
+            <button class="btn btn-gold" onclick="generarFactura()">Cobrar</button>
+        </div>
+    </div>
+
+    <!-- Catálogo Central -->
+    <div class="main">
+        <h2>Inventario </h2>
+        <div class="grid" id="catalogo"></div>
+    </div>
+
+    <!-- Panel de Historial -->
+    <div class="history-panel">
+        <h3>Historial de Ventas</h3>
+        <div id="lista-historial">
+            <!-- Ventas pasadas aparecerán aquí -->
+        </div>
+        <button class="btn" style="background:#222; color:#777; margin-top:auto; font-size:0.7rem;" onclick="borrarTodo()">Limpiar Sistema</button>
+    </div>
+
+    <!-- Modal Factura -->
+    <div id="modal-factura">
+        <div class="factura-papel">
+            <div style="text-align:center; border-bottom:1px solid black; padding-bottom:10px;">
+                <h2 style="margin:0; color:black;">Nonbre de la empresa</h2>
+                <small id="f-fecha"></small>
+            </div>
+            <div id="f-cuerpo" style="padding: 15px 0;"></div>
+            <div style="border-top:1px solid black; padding-top:10px; font-weight:bold; display:flex; justify-content:space-between;">
+                <span>TOTAL:</span>
+                <span id="f-total"></span>
+            </div>
+            <div class="no-print" style="margin-top:20px; display:flex; gap:5px;">
+                <button class="btn btn-gold" onclick="window.print()">Imprimir</button>
+                <button class="btn" style="background:#eee;" onclick="finalizarCobro()">Listo</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let inventario = JSON.parse(localStorage.getItem('sop_inv')) || [];
+        let historial = JSON.parse(localStorage.getItem('sop_his')) || [];
+        let carrito = [];
+
+        function registrar() {
+            const n = document.getElementById('p-nombre').value;
+            const p = document.getElementById('p-precio').value;
+            const s = document.getElementById('p-stock').value;
+            if(!n || !p || !s) return;
+
+            inventario.push({ id: Date.now(), nombre: n, precio: parseFloat(p), stock: parseInt(s) });
+            limpiarInputs();
+            actualizar();
+        }
+
+        // --- ELIMINAR PRODUCTO DEL INVENTARIO ---
+        function eliminarProducto(id) {
+            if(confirm("¿Deseas eliminar este producto del inventario?")) {
+                inventario = inventario.filter(p => p.id !== id);
+                actualizar();
+            }
+        }
+
+        function vender(id) {
+            const prod = inventario.find(p => p.id === id);
+            if(prod.stock <= 0) return alert("Sin stock");
+            
+            const item = carrito.find(c => c.id === id);
+            if(item) {
+                if(item.cant < prod.stock) item.cant++;
+            } else {
+                carrito.push({...prod, cant: 1});
+            }
+            dibujarCarrito();
+        }
+
+        function dibujarCarrito() {
+            const l = document.getElementById('lista-venta');
+            let t = 0; l.innerHTML = '';
+            carrito.forEach(i => {
+                t += (i.precio * i.cant);
+                l.innerHTML += `<div class="item-row"><span>${i.cant}x ${i.nombre}</span><span>RD$ ${i.precio * i.cant}</span></div>`;
+            });
+            document.getElementById('total-caja').innerText = `RD$ ${t.toLocaleString()}`;
+        }
+
+        function generarFactura() {
+            if(carrito.length === 0) return;
+            const cuerpo = document.getElementById('f-cuerpo');
+            let t = 0; cuerpo.innerHTML = '';
+            
+            carrito.forEach(i => {
+                t += (i.precio * i.cant);
+                cuerpo.innerHTML += `<div style="display:flex; justify-content:space-between"><span>${i.cant}x ${i.nombre}</span><span>RD$ ${i.precio * i.cant}</span></div>`;
+            });
+            
+            document.getElementById('f-total').innerText = "RD$ " + t.toLocaleString();
+            document.getElementById('f-fecha').innerText = new Date().toLocaleString();
+            document.getElementById('modal-factura').style.display = 'flex';
+        }
+
+        function finalizarCobro() {
+            let totalVenta = 0;
+            let resumen = "";
+            
+            carrito.forEach(c => {
+                const p = inventario.find(i => i.id === c.id);
+                p.stock -= c.cant;
+                totalVenta += (c.precio * c.cant);
+                resumen += `${c.cant}x ${c.nombre}, `;
+            });
+
+            // Guardar en Historial
+            historial.unshift({
+                id: Date.now(),
+                fecha: new Date().toLocaleString(),
+                detalle: resumen.slice(0, -2),
+                total: totalVenta
+            });
+
+            carrito = [];
+            document.getElementById('modal-factura').style.display = 'none';
+            actualizar();
+            dibujarCarrito();
+        }
+
+        function actualizar() {
+            localStorage.setItem('sop_inv', JSON.stringify(inventario));
+            localStorage.setItem('sop_his', JSON.stringify(historial));
+            
+            // Dibujar Catalogo
+            const cat = document.getElementById('catalogo');
+            cat.innerHTML = inventario.length === 0 ? '<p style="color:#444">Inventario vacío</p>' : '';
+            inventario.forEach(p => {
+                cat.innerHTML += `
+                    <div class="card">
+                        <button class="btn-delete-prod" onclick="eliminarProducto(${p.id})">×</button>
+                        <strong>${p.nombre}</strong>
+                        <div class="price">RD$ ${p.precio.toLocaleString()}</div>
+                        <small>Stock: ${p.stock}</small><br>
+                        <button class="btn btn-gold" style="padding:5px; font-size:0.7rem;" onclick="vender(${p.id})">Vender</button>
+                    </div>
+                `;
+            });
+
+            // Dibujar Historial
+            const histDiv = document.getElementById('lista-historial');
+            histDiv.innerHTML = historial.length === 0 ? '<p style="color:#444">No hay ventas hoy</p>' : '';
+            historial.forEach(h => {
+                histDiv.innerHTML += `
+                    <div class="historial-item">
+                        <strong>RD$ ${h.total.toLocaleString()}</strong><br>
+                        <small>${h.fecha}</small><br>
+                        <span style="font-size:0.7rem; color:#aaa;">${h.detalle}</span>
+                    </div>
+                `;
+            });
+        }
+
+        function limpiarInputs() {
+            document.getElementById('p-nombre').value = '';
+            document.getElementById('p-precio').value = '';
+            document.getElementById('p-stock').value = '';
+        }
+
+        function borrarTodo() {
+            if(confirm("¿Borrar todo el historial y productos?")) {
+                localStorage.clear();
+                location.reload();
+            }
+        }
+
+        actualizar();
+    </script>
+</body>
+</html>
